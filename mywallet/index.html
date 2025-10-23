@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Chain Crypto Wallet</title>
+<script src="https://unpkg.com/@privy-io/react-auth@latest/dist/privy.standalone.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+<style>
+  body { 
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    margin: 0; 
+    padding: 20px;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wallet-container { 
+    background: #fff; 
+    padding: 30px; 
+    border-radius: 16px; 
+    max-width: 500px; 
+    width: 100%;
+    text-align: center; 
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+  }
+  h2 {
+    color: #333;
+    margin-bottom: 20px;
+    font-size: 24px;
+  }
+  button { 
+    margin: 8px 0; 
+    padding: 12px 24px; 
+    font-size: 16px; 
+    border-radius: 8px; 
+    border: none; 
+    cursor: pointer;
+    width: 100%;
+    font-weight: 600;
+    transition: all 0.3s ease;
+  }
+  #connectBtn {
+    background: #667eea;
+    color: white;
+  }
+  #connectBtn:hover {
+    background: #5568d3;
+    transform: translateY(-2px);
+  }
+  #createBtn {
+    background: #48bb78;
+    color: white;
+  }
+  #createBtn:hover {
+    background: #38a169;
+    transform: translateY(-2px);
+  }
+  #logoutBtn {
+    background: #fc8181;
+    color: white;
+    display: none;
+  }
+  #logoutBtn:hover {
+    background: #f56565;
+  }
+  #refreshBtn {
+    background: #4299e1;
+    color: white;
+    display: none;
+  }
+  #refreshBtn:hover {
+    background: #3182ce;
+  }
+  #walletInfo { 
+    margin-top: 25px; 
+    padding: 20px;
+    background: #f7fafc;
+    border-radius: 8px;
+    text-align: left;
+  }
+  #walletInfo p {
+    margin: 12px 0;
+    font-size: 14px;
+    color: #2d3748;
+    word-break: break-all;
+  }
+  #walletInfo strong {
+    color: #1a202c;
+    display: inline-block;
+    min-width: 100px;
+  }
+  .balances-section {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 2px solid #e2e8f0;
+  }
+  .balances-section h3 {
+    margin: 0 0 15px 0;
+    color: #2d3748;
+    font-size: 18px;
+  }
+  .token-item {
+    background: white;
+    padding: 12px;
+    margin: 8px 0;
+    border-radius: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  }
+  .token-name {
+    font-weight: 600;
+    color: #2d3748;
+  }
+  .token-symbol {
+    color: #718096;
+    font-size: 12px;
+  }
+  .token-balance {
+    font-weight: 600;
+    color: #667eea;
+  }
+  .status {
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    margin: 10px 0;
+    font-weight: 500;
+  }
+  .status.error {
+    background: #fed7d7;
+    color: #c53030;
+  }
+  .status.success {
+    background: #c6f6d5;
+    color: #22543d;
+  }
+  .status.info {
+    background: #bee3f8;
+    color: #2c5282;
+  }
+  .loading {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    border: 3px solid #f3f3f3;
+    border-top: 3px solid #667eea;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    vertical-align: middle;
+    margin-left: 8px;
+  }
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+</style>
+</head>
+<body>
+
+<div class="wallet-container">
+  <h2>🪙 Multi-Chain Wallet</h2>
+  
+  <div id="statusMsg"></div>
+  
+  <button id="connectBtn">🔑 Connect / Login</button>
+  <button id="createBtn">✨ Create New Wallet</button>
+  <button id="refreshBtn">🔄 Refresh Balances</button>
+  <button id="logoutBtn">🚪 Logout</button>
+  
+  <div id="walletInfo">
+    <p><strong>會員狀態:</strong> <span id="loginStatus">未登入</span></p>
+    <p><strong>Member ID:</strong> <span id="memberId">---</span></p>
+    <p><strong>錢包地址:</strong> <span id="walletAddress">---</span></p>
+    
+    <div class="balances-section" id="balancesSection" style="display: none;">
+      <h3>💰 Token Balances</h3>
+      <div id="tokenList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ⚠️ 記得換成你自己嘅 PRIVY_APP_ID
+const PRIVY_APP_ID = "cmgy219g103fjl10clydnr8b1";
+
+// ⚠️ 配置你支援嘅 Token（可以隨時加）
+const TOKENS_CONFIG = [
+  // Native Tokens（主鏈幣）
+  {
+    name: "Polygon",
+    symbol: "MATIC",
+    chain: "polygon",
+    type: "native",
+    rpcUrl: "https://polygon-rpc.com",
+    apiUrl: "https://api.polygonscan.com/api",
+    apiKey: "YOUR_POLYGONSCAN_API_KEY"
+  },
+  {
+    name: "Ethereum",
+    symbol: "ETH",
+    chain: "ethereum",
+    type: "native",
+    rpcUrl: "https://eth.llamarpc.com",
+    apiUrl: "https://api.etherscan.io/api",
+    apiKey: "YOUR_ETHERSCAN_API_KEY"
+  },
+  {
+    name: "BNB Chain",
+    symbol: "BNB",
+    chain: "bsc",
+    type: "native",
+    rpcUrl: "https://bsc-dataseed.binance.org",
+    apiUrl: "https://api.bscscan.com/api",
+    apiKey: "YOUR_BSCSCAN_API_KEY"
+  },
+  
+  // ERC-20 Tokens（你自己嘅 token 加喺呢度）
+  {
+    name: "Your Custom Token",
+    symbol: "YCT",
+    chain: "polygon",
+    type: "erc20",
+    contractAddress: "0xYOUR_TOKEN_CONTRACT_ADDRESS",
+    rpcUrl: "https://polygon-rpc.com",
+    decimals: 18
+  },
+  {
+    name: "USD Coin",
+    symbol: "USDC",
+    chain: "polygon",
+    type: "erc20",
+    contractAddress: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+    rpcUrl: "https://polygon-rpc.com",
+    decimals: 6
+  }
+];
+
+let privyClient = null;
+let currentUser = null;
+let currentWalletAddress = null;
+
+// ERC-20 ABI (只需要 balanceOf)
+const ERC20_ABI = [
+  "function balanceOf(address owner) view returns (uint256)"
+];
+
+// 顯示狀態訊息
+function showStatus(message, type = 'info') {
+  const statusDiv = document.getElementById('statusMsg');
+  statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
+  setTimeout(() => statusDiv.innerHTML = '', 5000);
+}
+
+// 初始化 Privy
+async function initPrivy() {
+  console.log('🚀 正在初始化 Privy...');
+  
+  try {
+    if (typeof PrivyClient === 'undefined') {
+      throw new Error('Privy SDK 載入失敗');
+    }
+
+    privyClient = new PrivyClient({
+      appId: PRIVY_APP_ID
+    });
+
+    const user = await privyClient.getUser();
+    if (user) {
+      handleUserLogin(user);
+    }
+    
+    showStatus('✅ 系統初始化成功', 'success');
+    
+  } catch (err) {
+    console.error('❌ 初始化錯誤:', err);
+    showStatus('❌ 初始化失敗: ' + err.message, 'error');
+  }
+}
+
+// 處理用戶登入
+function handleUserLogin(user) {
+  currentUser = user;
+  console.log('👤 用戶已登入:', user);
+  
+  document.getElementById('loginStatus').textContent = '✅ 已登入';
+  document.getElementById('memberId').textContent = user.id || '---';
+  
+  document.getElementById('connectBtn').style.display = 'none';
+  document.getElementById('logoutBtn').style.display = 'block';
+  document.getElementById('refreshBtn').style.display = 'block';
+  
+  const wallet = user.wallet?.address;
+  if (wallet) {
+    currentWalletAddress = wallet;
+    document.getElementById('walletAddress').textContent = wallet;
+    document.getElementById('balancesSection').style.display = 'block';
+    fetchAllBalances(wallet);
+  } else {
+    document.getElementById('walletAddress').textContent = '未建立錢包';
+  }
+  
+  showStatus('✅ 登入成功！', 'success');
+}
+
+// 連接 / 登入
+async function connectWallet() {
+  if (!privyClient) {
+    showStatus('❌ 系統未初始化', 'error');
+    return;
+  }
+  
+  try {
+    showStatus('⏳ 正在登入...<span class="loading"></span>', 'info');
+    const user = await privyClient.login();
+    handleUserLogin(user);
+  } catch (err) {
+    console.error('登入錯誤:', err);
+    showStatus('❌ 登入失敗: ' + err.message, 'error');
+  }
+}
+
+// 建立新錢包
+async function createWallet() {
+  if (!privyClient) {
+    showStatus('❌ 系統未初始化', 'error');
+    return;
+  }
+  
+  if (!currentUser) {
+    showStatus('⚠️ 請先登入', 'error');
+    return;
+  }
+  
+  try {
+    showStatus('⏳ 正在建立錢包...<span class="loading"></span>', 'info');
+    const wallet = await privyClient.createWallet();
+    currentWalletAddress = wallet.address;
+    document.getElementById('walletAddress').textContent = wallet.address;
+    document.getElementById('balancesSection').style.display = 'block';
+    fetchAllBalances(wallet.address);
+    showStatus('✅ 錢包建立成功！', 'success');
+  } catch (err) {
+    console.error('建立錢包錯誤:', err);
+    showStatus('❌ 建立錢包失敗: ' + err.message, 'error');
+  }
+}
+
+// 登出
+async function logout() {
+  if (!privyClient) return;
+  
+  try {
+    await privyClient.logout();
+    currentUser = null;
+    currentWalletAddress = null;
+    
+    document.getElementById('loginStatus').textContent = '未登入';
+    document.getElementById('memberId').textContent = '---';
+    document.getElementById('walletAddress').textContent = '---';
+    document.getElementById('tokenList').innerHTML = '';
+    document.getElementById('balancesSection').style.display = 'none';
+    
+    document.getElementById('connectBtn').style.display = 'block';
+    document.getElementById('logoutBtn').style.display = 'none';
+    document.getElementById('refreshBtn').style.display = 'none';
+    
+    showStatus('✅ 已登出', 'info');
+  } catch (err) {
+    console.error('登出錯誤:', err);
+  }
+}
+
+// 查詢所有 Token 餘額
+async function fetchAllBalances(address) {
+  if (!address) return;
+  
+  showStatus('⏳ 正在查詢餘額...<span class="loading"></span>', 'info');
+  const tokenListDiv = document.getElementById('tokenList');
+  tokenListDiv.innerHTML = '<p style="text-align:center;color:#718096;">載入中...</p>';
+  
+  const balances = [];
+  
+  for (const token of TOKENS_CONFIG) {
+    try {
+      let balance;
+      
+      if (token.type === 'native') {
+        balance = await fetchNativeBalance(address, token);
+      } else if (token.type === 'erc20') {
+        balance = await fetchERC20Balance(address, token);
+      }
+      
+      balances.push({
+        name: token.name,
+        symbol: token.symbol,
+        balance: balance || '0.0000',
+        chain: token.chain
+      });
+      
+    } catch (err) {
+      console.error(`查詢 ${token.symbol} 失敗:`, err);
+      balances.push({
+        name: token.name,
+        symbol: token.symbol,
+        balance: '查詢失敗',
+        chain: token.chain
+      });
+    }
+  }
+  
+  displayBalances(balances);
+  showStatus('✅ 餘額更新完成', 'success');
+}
+
+// 查詢原生代幣餘額（MATIC, ETH, BNB）
+async function fetchNativeBalance(address, token) {
+  try {
+    // 使用 Block Explorer API
+    if (token.apiUrl && token.apiKey) {
+      const url = `${token.apiUrl}?module=account&action=balance&address=${address}&tag=latest&apikey=${token.apiKey}`;
+      const response = await fetch(url);
+      const data = await response.json();
+      
+      if (data.status === '1') {
+        const balance = parseFloat(data.result) / 1e18;
+        return balance.toFixed(4);
+      }
+    }
+    
+    // Fallback: 使用 ethers.js 直接查詢
+    const provider = new ethers.providers.JsonRpcProvider(token.rpcUrl);
+    const balance = await provider.getBalance(address);
+    return ethers.utils.formatEther(balance);
+    
+  } catch (err) {
+    console.error(`查詢 ${token.symbol} 錯誤:`, err);
+    return '0.0000';
+  }
+}
+
+// 查詢 ERC-20 Token 餘額
+async function fetchERC20Balance(address, token) {
+  try {
+    const provider = new ethers.providers.JsonRpcProvider(token.rpcUrl);
+    const contract = new ethers.Contract(token.contractAddress, ERC20_ABI, provider);
+    const balance = await contract.balanceOf(address);
+    const formattedBalance = ethers.utils.formatUnits(balance, token.decimals);
+    return parseFloat(formattedBalance).toFixed(4);
+  } catch (err) {
+    console.error(`查詢 ${token.symbol} 錯誤:`, err);
+    return '0.0000';
+  }
+}
+
+// 顯示餘額列表
+function displayBalances(balances) {
+  const tokenListDiv = document.getElementById('tokenList');
+  tokenListDiv.innerHTML = '';
+  
+  balances.forEach(token => {
+    const tokenDiv = document.createElement('div');
+    tokenDiv.className = 'token-item';
+    tokenDiv.innerHTML = `
+      <div>
+        <div class="token-name">${token.name}</div>
+        <div class="token-symbol">${token.symbol} · ${token.chain}</div>
+      </div>
+      <div class="token-balance">${token.balance}</div>
+    `;
+    tokenListDiv.appendChild(tokenDiv);
+  });
+}
+
+// 綁定按鈕事件
+document.getElementById('connectBtn').addEventListener('click', connectWallet);
+document.getElementById('createBtn').addEventListener('click', createWallet);
+document.getElementById('logoutBtn').addEventListener('click', logout);
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  if (currentWalletAddress) {
+    fetchAllBalances(currentWalletAddress);
+  }
+});
+
+// 頁面載入時初始化
+window.addEventListener('load', () => {
+  console.log('📄 頁面已載入');
+  initPrivy();
+});
+</script>
+
+</body>
+</html>
